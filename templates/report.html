@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>检验科双签时效分析报告</title>
+    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f5f7fa;
+            color: #333;
+            line-height: 1.6;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .header {
+            background: linear-gradient(135deg, #1a76d1 0%, #0052a3 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+        .header .subtitle {
+            opacity: 0.9;
+            font-size: 14px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .stat-card .label {
+            color: #666;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+        .stat-card .value {
+            font-size: 32px;
+            font-weight: bold;
+            color: #1a76d1;
+        }
+        .stat-card .value.danger {
+            color: #e53935;
+        }
+        .stat-card .value.success {
+            color: #43a047;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+        .card-header {
+            background: #f8f9fa;
+            padding: 15px 20px;
+            border-bottom: 1px solid #eee;
+            font-weight: 600;
+            font-size: 16px;
+        }
+        .card-body {
+            padding: 20px;
+        }
+        .chart-container {
+            width: 100%;
+            height: 300px;
+        }
+        .table-wrapper {
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+            color: #555;
+        }
+        tr:hover {
+            background: #fafafa;
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .badge-danger {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .badge-warning {
+            background: #fff3e0;
+            color: #e65100;
+        }
+        .badge-success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .two-col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 768px) {
+            .two-col {
+                grid-template-columns: 1fr;
+            }
+        }
+        .footer {
+            text-align: center;
+            color: #999;
+            font-size: 12px;
+            padding: 20px;
+            border-top: 1px solid #eee;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏥 检验科双签时效分析报告</h1>
+            <div class="subtitle">
+                生成时间: {{ generate_time }} | 数据来源: HIS日志分析
+            </div>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="label">总报告数</div>
+                <div class="value">{{ summary.total_reports }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">已签章数</div>
+                <div class="value success">{{ summary.signed_count }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">待审核数</div>
+                <div class="value">{{ summary.unsigned_count }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">超时数</div>
+                <div class="value danger">{{ summary.overdue_count }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">签章率</div>
+                <div class="value success">{{ "%.1f"|format(summary.sign_rate * 100) }}%</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">超时率</div>
+                <div class="value danger">{{ "%.1f"|format(summary.overdue_rate * 100) }}%</div>
+            </div>
+        </div>
+
+        <div class="two-col">
+            <div class="card">
+                <div class="card-header">📊 科室超时率排名</div>
+                <div class="card-body">
+                    <div id="dept-chart" class="chart-container"></div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">⏰ 时段分布统计</div>
+                <div class="card-body">
+                    <div id="time-chart" class="chart-container"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">👨‍⚕️ 审核医师工作量排行</div>
+            <div class="card-body">
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>排名</th>
+                                <th>医师ID</th>
+                                <th>总审核数</th>
+                                <th>超时数</th>
+                                <th>超时率</th>
+                                <th>风险等级</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for auditor in auditor_workload %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td>{{ auditor.auditor_id }}</td>
+                                <td>{{ auditor.total_reviews }}</td>
+                                <td>{{ auditor.overdue_count }}</td>
+                                <td>{{ "%.1f"|format(auditor.overdue_rate * 100) }}%</td>
+                                <td>
+                                    {% if auditor.overdue_rate > 0.3 %}
+                                    <span class="badge badge-danger">高风险</span>
+                                    {% elif auditor.overdue_rate > 0.15 %}
+                                    <span class="badge badge-warning">中风险</span>
+                                    {% else %}
+                                    <span class="badge badge-success">正常</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">📋 科室详情列表</div>
+            <div class="card-body">
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>科室</th>
+                                <th>总报告数</th>
+                                <th>已签</th>
+                                <th>待审核</th>
+                                <th>超时</th>
+                                <th>平均签章时长(分钟)</th>
+                                <th>超时率</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for dept in dept_ranking %}
+                            <tr>
+                                <td>{{ dept.department }}</td>
+                                <td>{{ dept.total_count }}</td>
+                                <td>{{ dept.signed_count }}</td>
+                                <td>{{ dept.pending_count }}</td>
+                                <td>{{ dept.overdue_count }}</td>
+                                <td>{{ "%.1f"|format(dept.avg_sign_time_minutes) }}</td>
+                                <td>
+                                    {% if dept.overdue_rate > 0.3 %}
+                                    <span class="badge badge-danger">{{ "%.1f"|format(dept.overdue_rate * 100) }}%</span>
+                                    {% elif dept.overdue_rate > 0.15 %}
+                                    <span class="badge badge-warning">{{ "%.1f"|format(dept.overdue_rate * 100) }}%</span>
+                                    {% else %}
+                                    <span class="badge badge-success">{{ "%.1f"|format(dept.overdue_rate * 100) }}%</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        {% if recommendations %}
+        <div class="card">
+            <div class="card-header">💡 整改建议</div>
+            <div class="card-body">
+                {% for rec in recommendations %}
+                <div style="margin-bottom: 15px; padding: 15px; background: #f8f9fa; border-radius: 6px; border-left: 4px solid {{ rec.severity_color }};">
+                    <div style="font-weight: 600; margin-bottom: 5px;">
+                        {% if rec.severity == 'high' %}
+                        <span class="badge badge-danger">高优先级</span>
+                        {% elif rec.severity == 'medium' %}
+                        <span class="badge badge-warning">中优先级</span>
+                        {% else %}
+                        <span class="badge badge-success">建议关注</span>
+                        {% endif %}
+                        {{ rec.dept }} - {{ rec.issue_type }}
+                    </div>
+                    <div style="color: #666; font-size: 14px;">{{ rec.description }}</div>
+                    <div style="margin-top: 8px; color: #1a76d1; font-size: 14px;">建议措施: {{ rec.suggested_action }}</div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="footer">
+            检验科双签时效追踪器 | 生成时间: {{ generate_time }} | 数据来源: HIS日志
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // 科室超时率柱状图
+            var deptChart = echarts.init(document.getElementById('dept-chart'));
+            var deptOption = {
+                tooltip: { trigger: 'axis' },
+                xAxis: {
+                    type: 'category',
+                    data: {{ dept_chart_data.labels | tojson }},
+                    axisLabel: { rotate: 30 }
+                },
+                yAxis: { type: 'value', name: '超时率(%)', axisLabel: { formatter: '{value}%' } },
+                series: [{
+                    name: '超时率',
+                    type: 'bar',
+                    data: {{ dept_chart_data.values | tojson }},
+                    itemStyle: {
+                        color: function(params) {
+                            var value = params.value;
+                            if (value > 30) return '#e53935';
+                            if (value > 15) return '#ff9800';
+                            return '#43a047';
+                        }
+                    }
+                }]
+            };
+            deptChart.setOption(deptOption);
+
+            // 时段分布折线图
+            var timeChart = echarts.init(document.getElementById('time-chart'));
+            var timeOption = {
+                tooltip: { trigger: 'axis' },
+                xAxis: {
+                    type: 'category',
+                    data: {{ time_chart_data.labels | tojson }}
+                },
+                yAxis: { type: 'value', name: '报告数' },
+                series: [{
+                    name: '报告数',
+                    type: 'line',
+                    smooth: true,
+                    data: {{ time_chart_data.values | tojson }},
+                    areaStyle: { color: 'rgba(26, 118, 209, 0.2)' },
+                    itemStyle: { color: '#1a76d1' }
+                }]
+            };
+            timeChart.setOption(timeOption);
+
+            // 响应式调整
+            window.addEventListener('resize', function() {
+                deptChart.resize();
+                timeChart.resize();
+            });
+        });
+    </script>
+</body>
+</html>
